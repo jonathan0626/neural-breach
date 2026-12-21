@@ -1,13 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="232" height="54" viewBox="0 0 232 54" role="img" aria-label="Play Neural Breach in your browser">
   <defs>
     <linearGradient id="base" x2="1" y2="0.6">
-      <stop stop-color="#cafa75"/>
-      <stop offset="1" stop-color="#adf586"/>
+      <stop stop-color="#52fbce"/>
+      <stop offset="1" stop-color="#3cdfff"/>
     </linearGradient>
   </defs>
-  <rect x=".5" y=".5" width="231" height="53" rx="13" fill="url(#base)" stroke="#2e5228" stroke-opacity=".55"/>
-  <path fill="#13263b" d="M18 24h3v6h-3zm6-6h3v18h-3zm6-5h3v28h-3zm6 8h3v12h-3zm6-3h3v18h-3z"/>
-  <path stroke="#0b1921" opacity=".23" d="M59 16v22"/>
-  <text x="129" y="33" font-family="Arial, Helvetica, sans-serif" font-weight="bold" font-size="16" text-anchor="middle" fill="#0b1921">Play live demo</text>
-  <path d="M199 33l12-12m-11 0h11v11" fill="none" stroke="#0b1921" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x=".5" y=".5" width="231" height="53" rx="13" fill="url(#base)" stroke="#48efd5" stroke-opacity=".55"/>
+  <g fill="none" stroke="#051929" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M20 19l8 8-8 8M31 35h11"/>
+  </g>
+  <path stroke="#051929" opacity=".23" d="M59 16v22"/>
+  <text x="129" y="33" font-family="Arial, Helvetica, sans-serif" font-weight="bold" font-size="16" text-anchor="middle" fill="#051929">Play live demo</text>
+  <path d="M199 33l12-12m-11 0h11v11" fill="none" stroke="#051929" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

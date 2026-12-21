@@ -15,7 +15,7 @@ const build = (directory = root) => execFileSync(process.execPath, [path.join(di
 test("a build from any directory publishes only the unchanged game files", () => {
   build();
   const files = fs.readdirSync(output).sort();
-  assert.deepEqual(files, ["console.js", "index.html", "pixels.js", "relay.js", "style.css"]);
+  assert.deepEqual(files, ["console.js", "ghost.webp", "index.html", "pixels.js", "relay.js", "style.css"]);
   for (const name of files) {
     assert.deepEqual(fs.readFileSync(path.join(output, name)), fs.readFileSync(path.join(root, name)));
   }
@@ -33,7 +33,7 @@ test("the demo resolves every local asset beneath its Pages project path", () =>
     assert.ok(fs.statSync(path.join(output, ref)).isFile());
     files.add(ref);
   }
-  assert.deepEqual([...files].sort(), ["console.js", "pixels.js", "relay.js", "style.css"]);
+  assert.deepEqual([...files].sort(), ["console.js", "ghost.webp", "pixels.js", "relay.js", "style.css"]);
 });
 
 test("a stray file blocks publication and is left intact", t => {

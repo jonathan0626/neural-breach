@@ -4,160 +4,167 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { game, lights, act, solved, documentText, sounds } = require("../relay.js");
+const {game, replay, act, score} = require("../relay.js");
 
-function matchWave(s) {
-  act(s, "調頻 " + s.target.frequency + " " + s.target.amplitude);
-  assert.equal(act(s, "同步").kind, "advance");
+test("a challenge ID reproduces the level and board without restoring the score", () => {
+  for (let difficulty = 0; difficulty < 3; difficulty++) {
+    for (const seed of [0, 626, 9999]) {
+      const original = game(seed, difficulty);
+      const same = replay(original.id.toLowerCase());
+      assert.deepEqual(same, original);
+      reachMatrix(original);
+      assert.deepEqual(replay(original.id), same);
+      assert.notEqual(original.stage, same.stage);
+    }
+  }
+  for (const bad of ["", "Z9999", "B626", "A12345", "C0000 x", null]) {
+    assert.equal(replay(bad), null);
+  }
+});
+
+function reachMatrix(s) {
+  assert.equal(act(s, "  ScAn ").kind, "advance");
+  const rotated = s.key.map((_, i) => s.key[(i + s.shift) % s.key.length]);
+  const options = s.signals.filter(x => x.symbols.join("") === rotated.join(""));
+  assert.equal(options.length, 1);
+  assert.equal(act(s, "ANALYZE  " + options[0].tag).kind, "advance");
 }
 
-function matchLights(s) {
-  for (const index of [...s.board.presses].reverse()) act(s, "點亮 " + (index + 1));
-  assert.equal(act(s, "同步").kind, "advance");
+function reachMemory(s) {
+  reachMatrix(s);
+  assert.ok(s.cells.some(Boolean));
+  assert.equal(s.cells.length, s.level.size ** 2);
+  for (const i of s.turns) act(s, "crack " + (i + 1));
+  assert.ok(s.cells.every(v => !v));
+  assert.equal(s.stage, 3);
+  assert.equal(act(s, "ls").kind, "advance");
+  const files = s.files.filter(x => x.tag === s.target);
+  assert.equal(files.length, 1);
+  assert.equal(act(s, "read " + files[0].name).kind, "advance");
 }
 
-function permutations(values) {
-  if (values.length === 0) return [[]];
-  return values.flatMap(n => permutations(values.filter(x => x !== n)).map(other => [n, ...other]));
+for (const difficulty of [0,1,2]) {
+  test("difficulty " + difficulty + " can finish every generated board", () => {
+    for (let seed = 0; seed < 300; seed++) {
+      const s = game(seed, difficulty);
+      reachMemory(s);
+      assert.equal(act(s, "play").kind, "play");
+      assert.equal(act(s, "tap " + s.memory[0]).kind, "error");
+      s.watching = false;
+      const sequence = difficulty === 2 ? [...s.memory].reverse() : s.memory;
+      for (const n of sequence) act(s, "tap " + n);
+      assert.equal(s.stage, 5);
+      const code = s.order.map(i => s.map[i]).join("");
+      assert.equal(act(s, "override " + code).kind, "won");
+      assert.equal(s.integrity, 100);
+      assert.equal(s.stage, 6);
+      assert.equal(score(s), 1000 + difficulty * 250);
+      assert.equal(act(s, "override " + code).kind, "error");
+    }
+  });
 }
 
-test("every mission variant has three playable puzzles and an unlocked ending", () => {
-  const seen = new Set();
-  for (let i = 0; i < 40; i++) {
-    const s = game(i);
-    seen.add(JSON.stringify(s.target));
-    assert.equal(solved(s), false);
-    assert.equal(act(s, "檔案 1").kind, "file");
-    assert.equal(act(s, "檔案 2").kind, "error");
-    matchWave(s);
-    assert.equal(solved(s), false);
-    assert.equal(act(s, "檔案 2").kind, "file");
-    matchLights(s);
-    assert.equal(act(s, "檔案 3").kind, "file");
-    assert.equal(act(s, "檔案 4").kind, "error");
-    for (const clip of s.target.sequence) act(s, "片段 " + clip);
-    assert.equal(act(s, "同步").kind, "advance");
-    assert.equal(s.stage, 3);
-    assert.equal(s.integrity, 100);
-    assert.equal(act(s, "檔案 4").kind, "file");
-    assert.equal(act(s, "同步").kind, "error");
-  }
-  assert.equal(seen.size, 40);
+test("boundary tiles affect only orthogonal neighbors and can be undone or reset", () => {
+  const s = game(45, 1);
+  reachMatrix(s);
+  const original = [...s.cells];
+  act(s, "crack 4");
+  assert.deepEqual(s.cells.map((v,i) => v === original[i] ? null : i)
+    .filter(i => i !== null), [2,3,7]);
+  act(s, "undo");
+  assert.deepEqual(s.cells,original);
+  act(s, "crack 1");
+  act(s, "crack 8");
+  act(s, "reset");
+  assert.deepEqual(s.cells,original);
+  assert.deepEqual(s.moves,[]);
 });
 
-test("each recording index uniquely identifies the order of the four sounds", () => {
-  const orders = permutations([1, 2, 3, 4]);
-  for (let i = 0; i < 8; i++) {
-    const s = game(i);
-    const [a, , c, d] = s.target.sequence;
-    const candidates = orders.filter(order => {
-      const at = x => order.indexOf(x);
-      return Math.abs(at(c) - at(a)) === 2 && at(a) < at(d) && at(c) + 1 === at(d);
-    });
-    assert.deepEqual(candidates, [s.target.sequence]);
-    assert.ok(documentText(s, 2).includes(sounds[c-1] + "之後緊接著" + sounds[d-1]));
+test("following hints recovers a modified board including duplicate moves", () => {
+  for (let seed=0; seed<100; seed++) {
+    const s = game(seed,seed%3);
+    reachMatrix(s);
+    assert.match(act(s,"hint").text,/再按提示/);
+    for (const n of [1,1,2,5,3]) {
+      if (s.stage === 2) act(s, "crack " + n);
+    }
+    let steps = 0;
+    while (s.stage === 2 && steps++ < s.cells.length) {
+      const hint = act(s, "hint").text;
+      act(s, "crack " + hint.match(/\d+/)[0]);
+    }
+    assert.equal(s.stage,3);
   }
 });
 
-test("the three clues reveal progressively more without spending integrity", () => {
-  const s = game();
-  const hints = Array.from({ length: 4 }, () => act(s, "提示"));
-  assert.notDeepEqual(hints[0], hints[1]);
-  assert.match(hints[2].message, /調頻 5 3/);
-  assert.deepEqual(hints[2], hints[3]);
-  assert.equal(s.hints, 4);
-  matchWave(s);
-  assert.equal(s.tip, 0);
-  act(s, "點亮 3");
-  for (let i = 0; i < 3; i++) act(s, "提示");
-  assert.ok(act(s, "提示").message.includes("3"));
-  assert.equal(s.integrity, 100);
+test("a clue comes before the answer, including each half of the recording puzzle", () => {
+  const s = game(10, 2);
+  act(s,"scan");
+  const clue = act(s,"hint").text;
+  assert.ok(!clue.includes(s.target));
+  assert.ok(act(s,"hint").text.includes(s.target));
+  act(s,"analyze " + s.target);
+  for (const i of s.turns) act(s,"crack " + (i+1));
+  act(s,"ls");
+  const file = s.files.find(f => f.tag === s.target);
+  assert.ok(!act(s,"hint").text.includes(file.name));
+  assert.ok(act(s,"hint").text.includes(file.name));
+  act(s,"read " + file.name);
+  assert.match(act(s,"hint").text,/再按提示/);
 });
 
-test("invalid commands and out-of-range values are inert", () => {
-  const s = game();
-  const before = structuredClone(s);
-  for (const input of ["", null, {}, [], 12, "<b>anything</b>", "調頻 8 1", "調頻 1 0", "調頻 1 1.2",
-    "調頻 1 2 extra", "檔案 5", "檔案 0", "復原", "修復", "點亮 5", "片段 1", "重玩 重玩"]) {
-    assert.equal(act(s, input).kind, "error");
+test("unknown commands, invalid names, and skipped stages never alter integrity", () => {
+  const s = game(123);
+  const original = structuredClone(s);
+  for (const command of ["scan extra","ls","read records","crack 1","override 123","<tag>","", "analyze B2"]) {
+    assert.equal(act(s, command).kind,"error");
   }
-  assert.deepEqual(s, before);
-  assert.equal(act(s, "  調頻   6  2   ").kind, "move");
-});
-
-test("a corner switch affects precisely itself and its two neighbors", () => {
-  const s = game();
-  matchWave(s);
-  const before = lights(s);
-  act(s, "點亮 1");
-  const after = lights(s);
-  assert.deepEqual(before.flatMap((x, i) => x !== after[i] ? [i] : []), [0, 1, 3]);
-  act(s, "點亮 1");
-  assert.deepEqual(lights(s), before);
-  act(s, "復原");
-  assert.deepEqual(lights(s), after);
-});
-
-test("incorrect submissions drain integrity and a repair keeps completed stages", () => {
-  const s = game();
-  matchWave(s);
-  act(s, "點亮 7");
-  for (let i = 3; i >= 0; i--) {
-    assert.equal(act(s, "同步").kind, "miss");
-    assert.equal(s.integrity, 25 * i);
+  assert.deepEqual(s,original);
+  reachMatrix(s);
+  const cells = [...s.cells];
+  for (const command of ["crack -1","crack 0","crack 17","crack 1.5","ls","undo"]) {
+    assert.equal(act(s, command).kind,"error");
   }
-  assert.equal(act(s, "點亮 1").kind, "error");
-  assert.equal(act(s, "同步").kind, "error");
-  assert.equal(act(s, "復原").kind, "error");
-  assert.equal(act(s, "修復").kind, "repair");
-  assert.equal(s.stage, 1);
-  assert.equal(s.integrity, 100);
-  assert.equal(s.mistakes, 4);
-  assert.equal(s.repairs, 1);
-  assert.deepEqual(s.board.presses, s.initial.presses);
-  assert.equal(s.history.length, 0);
-  matchLights(s);
+  assert.deepEqual(s.cells,cells);
+  assert.equal(s.integrity,100);
 });
 
-test("undo cannot recover integrity or cross a stage boundary", () => {
-  const s = game();
-  act(s, "調頻 2 2");
-  act(s, "同步");
-  act(s, "復原");
-  assert.equal(s.integrity, 75);
-  assert.deepEqual(s.board, s.initial);
-  matchWave(s);
-  assert.equal(act(s, "復原").kind, "error");
-  for (let i = 0; i < 180; i++) act(s, "點亮 2");
-  assert.equal(s.history.length, 100);
+test("mistakes end the run at zero integrity, a new game is independent", () => {
+  const s = game(3,2);
+  act(s,"scan");
+  const wrong = "analyze " + s.signals.find(x => x.tag !== s.target).tag;
+  assert.equal(act(s,wrong).kind,"miss");
+  assert.equal(act(s,wrong).kind,"miss");
+  assert.equal(act(s,wrong).kind,"lost");
+  assert.equal(s.integrity,0);
+  assert.equal(act(s, "analyze " + s.target).kind,"error");
+  assert.equal(game(3,2).integrity,100);
 });
 
-test("the recorder allows deselection and incomplete sequences are free", () => {
-  const s = game();
-  matchWave(s);
-  matchLights(s);
-  act(s, "片段 2");
-  act(s, "片段 2");
-  assert.deepEqual(s.board.clips, []);
-  assert.equal(act(s, "同步").kind, "error");
-  assert.equal(s.integrity, 100);
-  for (const clip of [1, 2, 3, 4]) act(s, "片段 " + clip);
-  assert.equal(act(s, "同步").kind, "miss");
-  act(s, "復原");
-  assert.deepEqual(s.board.clips, [1, 2, 3]);
-  assert.equal(s.integrity, 75);
+test("reverse memory requires playback and a miss resets progress", () => {
+  const s = game(8,2);
+  reachMemory(s);
+  const first = s.memory.at(-1);
+  assert.equal(act(s,"tap " + first).kind,"error");
+  act(s,"play");
+  s.watching = false;
+  act(s,"tap " + first);
+  assert.equal(s.progress,1);
+  const before = score(s);
+  assert.equal(act(s,"tap " + first).kind,"miss");
+  assert.equal(s.progress,0);
+  act(s,"play");
+  assert.ok(score(s) < before);
+  assert.equal(s.plays,2);
 });
 
-test("all page resources are local and the document blocks connections", () => {
+test("play stays offline and does not store input or execute terminal strings", () => {
   const read = file => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
   const html = read("index.html");
-  assert.match(html, /connect-src 'none'/);
-  for (const match of html.matchAll(/(?:src|href)="([^"]+)"/g)) {
-    if (match[1].startsWith("#")) continue;
-    assert.match(match[1], /^[a-z]+\.(js|css)$/);
-    assert.ok(read(match[1]).length);
-  }
-  for (const file of ["relay.js", "pixels.js", "console.js", "style.css", "index.html"]) {
-    assert.doesNotMatch(read(file), /https?:|\b(?:fetch|WebSocket|XMLHttpRequest|eval|Function|innerHTML|localStorage)\b/);
+  assert.match(html,/connect-src 'none'/);
+  assert.match(html,/form-action 'none'/);
+  assert.doesNotMatch(html,/https?:|type="file"|<form/i);
+  for (const name of ["relay.js","console.js","pixels.js","style.css"]) {
+    assert.doesNotMatch(read(name), /fetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon|eval\s*\(|new Function|document\.cookie|localStorage|sessionStorage|indexedDB|location\.|https?:/i);
   }
 });

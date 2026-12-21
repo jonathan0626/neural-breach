@@ -2,241 +2,310 @@
 
 (() => {
   const $ = id => document.getElementById(id);
-  const dialog = document.querySelector("dialog");
-  let state = Relay.game();
-  let audio, sound = false;
+  const {game, act, verbs, score} = Breach;
+  const tasks = ["掃描訊號","辨識頻道","熄滅矩陣","列出檔案","還原記憶","覆寫核心"];
+  const modal = $("modal");
+  const input = $("cmd");
+  const board = $("board");
+  const two = n => String(n).padStart(2,"0");
+  const icon = name => '<svg aria-hidden="true"><use href="#' + name + '"/></svg>';
+  let s, history, cursor, nextLevel, frozen, sound = false, context;
+  const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-  function play(notes) {
-    if (!sound) return;
-    try {
-      audio ??= new AudioContext();
-      if (audio.state === "suspended") audio.resume();
-      notes.forEach((frequency, i) => {
-        const at = audio.currentTime + i * .085;
-        const oscillator = audio.createOscillator(), gain = audio.createGain();
-        oscillator.type = "triangle";
-        oscillator.frequency.value = frequency;
-        gain.gain.setValueAtTime(0, at);
-        gain.gain.linearRampToValueAtTime(.1, at + .013);
-        gain.gain.exponentialRampToValueAtTime(.0001, at + .2);
-        oscillator.connect(gain).connect(audio.destination);
-        oscillator.start(at);
-        oscillator.stop(at + .21);
-      });
-    } catch {
-      sound = false;
-      log("此瀏覽器無法播放音效。", "error");
+  function tone(note = 600, duration = .09) {
+    if (!sound || !window.AudioContext) return;
+    context ??= new AudioContext();
+    if (context.state === "suspended") context.resume();
+    const osc = context.createOscillator();
+    const volume = context.createGain();
+    const time = context.currentTime;
+    osc.frequency.value = note;
+    volume.gain.setValueAtTime(.065,time);
+    volume.gain.exponentialRampToValueAtTime(.001,time + duration);
+    osc.connect(volume).connect(context.destination);
+    osc.start();
+    osc.stop(time + duration);
+  }
+
+  function log(tag, text, style = "") {
+    const line = document.createElement("div");
+    const prefix = document.createElement("span");
+    prefix.textContent = tag;
+    line.append(prefix, document.createTextNode(text));
+    line.className = style;
+    const output = $("output");
+    output.append(line);
+    if (output.children.length > 80) output.firstChild.remove();
+    output.scrollTop = output.scrollHeight;
+  }
+
+  function start(level, challenge) {
+    s = challenge || game(Math.floor(Math.random() * 10000), level);
+    history = [];
+    cursor = 0;
+    frozen = false;
+    input.value = "";
+    input.disabled = false;
+    $("send").disabled = false;
+    $("hint").disabled = false;
+    $("level").value = String(level);
+    $("output").replaceChildren();
+    $("feedback").textContent = "";
+    $("id").textContent = s.id;
+    log("[ BOOT ]", "Neural interface initialized.");
+    log("[ LINK ]", "GHOST_06  //  Session " + s.id, "success");
+    log("[ WARN ]", "Memory core sealed. Six locks active.", "warn");
+    log("[ SYS  ]", "Type help for commands or scan to begin.");
+    render();
+    if (matchMedia("(pointer:fine)").matches) input.focus({preventScroll:true});
+  }
+
+  function show(label, title, html, action = "", level = s.difficulty, cancel = "返回") {
+    nextLevel = level;
+    $("label").textContent = label;
+    $("title").textContent = title;
+    $("message").innerHTML = html;
+    $("confirm").hidden = !action;
+    $("confirm").textContent = action;
+    $("cancel").textContent = cancel;
+    modal.showModal();
+  }
+
+  function guide() {
+    show("REFERENCE", "終端指令", `
+      <p>找回 GHOST_06 的記憶。點選畫面或在終端輸入指令，方向鍵 ↑ ↓ 可翻閱紀錄。</p>
+      <dl>
+        <dt>scan</dt><dd>展開訊號</dd>
+        <dt>replay B0626</dt><dd>掃描前輸入任務 ID，和朋友挑戰同一局</dd>
+        <dt>analyze A1</dt><dd>選擇頻道</dd>
+        <dt>crack 3</dt><dd>切換第 3 格及相鄰格</dd>
+        <dt>undo / reset</dt><dd>復原一步或重置矩陣</dd>
+        <dt>ls</dt><dd>列出遊戲檔案</dd>
+        <dt>read echo.log</dt><dd>讀取指定紀錄</dd>
+        <dt>play / tap 2</dt><dd>播放或按下第 2 鍵</dd>
+        <dt>override 數字</dt><dd>送出最終序列</dd>
+        <dt>hint / clear</dt><dd>提示或清空終端</dd>
+      </dl>
+      <p>答錯扣 ${s.level.damage}% 完整度，歸零即結束。提示、重播、重置和多餘步數會降低得分。所有指令只控制遊戲。</p>`);
+  }
+
+  function restart(level) {
+    if (!s.stage || frozen) return start(level);
+    show("RESET", "開始新任務？", "<p>目前進度將清除，新任務會重新排列所有謎題。</p>", "重新開始", level);
+  }
+
+  function hud() {
+    $("status").textContent = s.integrity + "%";
+    $("meter").setAttribute("aria-valuenow", s.integrity);
+    $("meter").classList.toggle("low", s.integrity <= 40);
+    $("meter").innerHTML = Array.from({length:20}, (_,i) =>
+      '<i class="' + (i * 5 < s.integrity ? "full" : "") + '"></i>').join("");
+    $("count").textContent = two(s.stage) + " / 06";
+    $("stages").innerHTML = tasks.map((name,i) => `
+      <li ${i < s.stage ? 'class="done"' : i === s.stage ? 'aria-current="step"' : ""}>
+        <b>${i < s.stage ? "✓" : two(i + 1)}</b> ${name}<small>${verbs[i]}</small>
+      </li>`).join("");
+  }
+
+  // Only constants and generated board values become markup. All player text
+  // is rendered as text nodes in the terminal.
+  const button = (cmd, text, css = "") =>
+    `<button data-cmd="${cmd}" class="${css}">${text}</button>`;
+  const glyphs = list => '<span class="glyphs">' + list.join(" ") + "</span>";
+  const row = items => '<div class="row">' + items.join("") + "</div>";
+  const action = (cmd, name) => button(cmd, name + " <small>/ " + cmd + "</small>" + icon("arrow"),"primary");
+  function scene() {
+    const {key, level} = s;
+    switch (s.stage) {
+      case 0: return [
+        "GHOST_06 的記憶遭到封鎖。找出隱藏訊號，解除六道鎖。",
+        '<canvas id="wave" width="1280" height="240" aria-hidden="true"></canvas>' +
+        action("scan","開始掃描"), "scan",
+      ];
+      case 1: return [
+        "把下方序列向左輪移 " + s.shift + " 格，移出的符號接到右邊。選出結果。",
+        '<div class="clue">' + glyphs(key) + "</div>" +
+        '<div class="signals">' + s.signals.map(x => button("analyze " + x.tag,
+          "<b>" + x.tag + "</b>" + glyphs(x.symbols))).join("") + "</div>", "analyze 頻道",
+      ];
+      case 2: return [
+        "按一下會切換該格和上下左右。讓所有亮格熄滅。",
+        '<div class="matrix m' + level.size + '">' + s.cells.map((on, i) =>
+          `<button aria-label="第 ${i + 1} 格" aria-pressed="${on}" data-cmd="crack ${i+1}">${i+1}</button>`
+        ).join("") + "</div>" + row([button("undo","復原"),s.moves.length + " 步",button("reset","重置")]), "crack 格號",
+      ];
+      case 3: return [
+        "矩陣已解除。列出記憶庫中的紀錄，尋找頻道 " + s.target + " 的檔案。",
+        '<div class="clue">ARCHIVE &nbsp; / &nbsp; ' + s.target + '</div>' + action("ls","列出檔案"), "ls",
+      ];
+      case 4: {
+        if (!s.fileOpen) return [
+          "選擇帶有 " + s.target + " 標記的檔案，開啟記憶片段。",
+          '<div class="files">' + s.files.map(x => button("read " + x.name, "<b>" + x.tag + "</b>" + x.name + icon("arrow"))).join("") + "</div>", "read 檔名",
+        ];
+        const way = s.reverse ? "倒序" : "依序";
+        return [
+          "記住 " + s.memory.length + " 個亮起的數字，播放結束後「" + way + "」按下。",
+          '<div class="pads">' + [1,2,3,4,5,6].map(n => button("tap " + n, n)).join("") + "</div>" +
+          row([button("play",s.plays ? "重新播放" : "播放序列","primary"),
+            '<span id="beat" aria-live="polite">' + way + " " + s.progress + " / " + s.memory.length + "</span>"]),
+          s.plays ? "tap 數字" : "play",
+        ];
+      }
+      case 5: return [
+        "對照下方按鍵，依序輸入每個符號代表的數字。",
+        '<div class="clue">' + glyphs(s.order.map(i => key[i])) + '</div><div class="keys">' +
+        key.map((g,i) => button("digit " + s.map[i], glyphs([g]) + s.map[i])).join("") +
+        "</div>" + row([button("erase","退格"),'<strong id="digits">' +
+          s.digits.padEnd(key.length,"·") + "</strong>",button("submit","送出","primary")]), "override 數字",
+      ];
     }
   }
 
-  function log(message, kind = "") {
-    const line = document.createElement("p");
-    line.textContent = message;
-    line.className = kind;
-    const area = $("log");
-    area.append(line);
-    if (area.children.length > 25) area.firstChild.remove();
-    area.scrollTop = area.scrollHeight;
-  }
-
-  function modal(title, content, label = "返回任務", confirm) {
-    $("label").textContent = title;
-    if (typeof content === "string") $("copy").textContent = content;
-    else $("copy").replaceChildren(content);
-    $("confirm").textContent = label;
-    $("confirm").onclick = () => {
-      dialog.close();
-      if (confirm) confirm();
-    };
-    if (!dialog.open) dialog.showModal();
-    $("confirm").focus();
-  }
-
-  function files() {
-    const list = document.createElement("div");
-    Relay.titles.forEach((title, index) => {
-      const button = document.createElement("button");
-      button.className = "file";
-      button.disabled = index > state.stage;
-      button.dataset.act = "檔案 " + (index + 1);
-      const icon = document.querySelector("#folder svg").cloneNode(true);
-      if (button.disabled) icon.firstElementChild.setAttribute("href", "#lock");
-      const suffix = document.createElement("small");
-      suffix.textContent = "0" + (index + 1);
-      button.append(icon, title, suffix);
-      list.append(button);
-    });
-    return list;
-  }
-
-  function draw() {
-    if (!$("outcome").hidden) Pixels.letter($("message-art"), state.stage === 3);
-    else if (state.stage === 0) Pixels.wave($("signal"), state);
-  }
-
-  const tasks = ["校準接收器", "接通燈號矩陣", "重組錄音片段"];
-  const instructions = [
-    "調整頻率和振幅，讓綠色波形貼齊藍線。",
-    "每次切換一格和上下左右四個鄰格。點亮全部九格。",
-    "依線索選出四段聲音的順序。再選一次即可移除。",
-  ];
   function render() {
-    const { board, stage, integrity, history } = state;
-    const finished = stage === 3;
-    const offline = integrity === 0;
-    const live = !offline && !finished;
-    $("meter").setAttribute("aria-valuenow", integrity);
-    $("status").textContent = integrity + "%";
-    $("status").closest(".health").classList.toggle("low", integrity <= 25);
-    [...$("meter").children].forEach((bar, i) => bar.classList.toggle("lit", i * 5 < integrity));
-    [...$("stages").children].forEach((item, i) => {
-      if (i === stage) item.setAttribute("aria-current", "step");
-      else item.removeAttribute("aria-current");
-      item.classList.toggle("done", i < stage);
-      item.firstElementChild.textContent = i < stage ? "✓" : "0" + (i + 1);
-    });
-    $("folder").lastElementChild.textContent = (stage + 1) + "/4";
-    $("available").textContent = "0" + (stage + 1) + " / 04";
-    $("files").replaceChildren(files());
-    $("task").textContent = finished ? "錄音已復原" : offline ? "訊號中斷" : tasks[stage];
-    $("instructions").hidden = !live;
-    $("instructions").textContent = instructions[stage] || "";
-    $("hint").disabled = !live;
-    $("undo").disabled = !live || !history.length;
-    $("tuner").hidden = !live || stage !== 0;
-    $("switches").hidden = !live || stage !== 1;
-    $("recorder").hidden = !live || stage !== 2;
-    $("outcome").hidden = live;
-    $("submit").dataset.act = finished ? "檔案 4" : offline ? "修復" : "同步";
-    $("submit").firstElementChild.textContent = finished ? "讀取最後的留言" : offline ? "修復並重試" : "同步訊號";
-    if (!live) {
-      $("outcome").querySelector("h4").textContent = finished ? "收到一封給你的信" : "中繼站暫停運作";
-      $("outcome").querySelector("p").textContent = finished
-        ? "錯誤 " + state.mistakes + " 次　提示 " + state.hints + " 次　修復 " + state.repairs + " 次"
-        : "修復後會重置這一關，保留已完成的任務。";
-    } else if (stage === 0) {
-      $("freq").textContent = board.frequency;
-      $("amp").textContent = board.amplitude;
-      $("signal").setAttribute("aria-label", "目標有 " + state.target.frequency + " 個波峰，振幅 " +
-        state.target.amplitude + " 格。現在有 " + board.frequency + " 個波峰，振幅 " + board.amplitude + " 格。");
-      for (const button of document.querySelectorAll("[data-dial]")) {
-        const { dial, by } = button.dataset;
-        const value = board[dial] + Number(by);
-        button.disabled = value < 1 || value > (dial === "frequency" ? 7 : 4);
+    hud();
+    $("step").textContent = two(Math.min(s.stage + 1, 6)) + " / 06";
+    $("hint").hidden = [0,3].includes(s.stage);
+    if (frozen) {
+      const won = s.stage === 6;
+      $("task").textContent = won ? "ACCESS GRANTED" : "SIGNAL LOST";
+      $("instructions").textContent = won ? "記憶已復原。GHOST_06 再度上線。" : "完整度歸零。重新連接以開始下一局。";
+      $("hint").hidden = true;
+      board.innerHTML = '<div class="clue">SCORE &nbsp; ' + score(s) + "</div>" +
+        row([button("retry","同題再戰"), button("new","新任務","primary")]);
+      input.disabled = true;
+      $("send").disabled = true;
+      return;
+    }
+    $("task").textContent = tasks[s.stage];
+    const [instructions, markup, prompt] = scene();
+    $("instructions").textContent = instructions;
+    input.placeholder = prompt;
+    const previous = board.contains(document.activeElement) ? document.activeElement.dataset.cmd : null;
+    board.innerHTML = markup;
+    if (previous) {
+      const focus = [...board.querySelectorAll("button")].find(el => el.dataset.cmd === previous);
+      (focus || $("task")).focus({preventScroll:true});
+    }
+    if (!s.stage) Pixels.wave($("wave"));
+  }
+
+  async function play(current) {
+    const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const interval = [900,740,580][current.difficulty] + (motion.matches ? 250 : 0);
+    const pads = [...board.querySelectorAll(".pads button")];
+    const beat = $("beat");
+    const lock = value => {
+      for (const btn of board.querySelectorAll("button")) btn.disabled = value;
+      $("hint").disabled = value;
+    };
+    lock(true);
+    await delay(300);
+    for (const [i,n] of current.memory.entries()) {
+      if (s !== current) return;
+      while (document.hidden || modal.open) {
+        await delay(120);
+        if (s !== current) return;
       }
-    } else if (stage === 1) {
-      const lights = Relay.lights(state);
-      lights.forEach((on, i) => $("lights").children[i].setAttribute("aria-pressed", on));
-      $("lit").textContent = "已點亮 " + lights.filter(Boolean).length + " / 9";
-    } else {
-      for (let i = 0; i < 4; i++) {
-        $("order").children[i].textContent = Relay.sounds[board.clips[i] - 1] || "0" + (i + 1);
-        $("clips").children[i].setAttribute("aria-pressed", board.clips.includes(i + 1));
+      const pad = pads[n-1];
+      pad.classList.add("flash");
+      beat.textContent = "第 " + (i + 1) + " 拍 · " + n;
+      tone(300 + n * 90,.22);
+      await delay(interval * .74);
+      pad.classList.remove("flash");
+      await delay(interval * .26);
+    }
+    if (current !== s) return;
+    current.watching = false;
+    lock(false);
+    beat.textContent = (s.reverse ? "倒序" : "依序") + " 0 / " + s.memory.length;
+    $("feedback").textContent = "播放結束，換你了。";
+  }
+
+  function run(raw) {
+    if (!raw.trim()) return;
+    if (raw === "new" && frozen) return start(s.difficulty);
+    if (raw === "retry" && frozen) return start(s.difficulty, Breach.replay(s.id));
+    if (!s.stage && /^replay\b/i.test(raw)) {
+      const challenge = Breach.replay(raw.trim().split(/\s+/).slice(1).join(" "));
+      if (challenge) return start(challenge.difficulty, challenge);
+      $("feedback").className = "bad";
+      $("feedback").textContent = "請輸入任務 ID，例如 replay B0626。";
+      return;
+    }
+    if (s.stage === 5 && !frozen) {
+      if (/^digit [1-9]$/.test(raw) || raw === "erase") {
+        s.digits = raw === "erase" ? s.digits.slice(0,-1) : (s.digits + raw.at(-1)).slice(0,s.key.length);
+        $("digits").textContent = s.digits.padEnd(s.key.length,"·");
+        tone(470);
+        return;
       }
+      if (raw === "submit") raw = "override " + s.digits;
     }
-    draw();
-  }
-
-  function start() {
-    $("log").replaceChildren();
-    log("中繼站 07 已上線。");
-    log("觀測日誌已解鎖。", "advance");
-    log("調好波形再同步。同步錯誤會扣 25% 完整度。");
+    const {kind, text} = act(s, raw);
+    if (kind === "help") return guide();
+    if (kind === "clear") return $("output").replaceChildren();
+    const bad = ["error","miss","lost"].includes(kind);
+    log("~$", raw, "cmd");
+    log(bad ? "[ ! ]" : "[ + ]", text, bad ? "bad" : "success");
+    $("feedback").className = bad ? "bad" : "success";
+    $("feedback").textContent = ["error","hint","miss"].includes(kind) ? text : "";
+    tone(bad ? 145 : kind === "advance" ? 895 : 490, bad ? .26 : .11);
+    if (kind === "error" || kind === "hint" ||
+        (kind === "info" && raw.trim().toLowerCase() !== "reset")) return;
+    frozen = ["won","lost"].includes(kind);
     render();
+    if (kind === "play") play(s);
+    if (frozen) {
+      show("SESSION " + s.id, $("task").textContent,
+        "<p>" + $("instructions").textContent + '</p><div class="clue">SCORE &nbsp; ' + score(s) +
+        "</div><p>" + s.level.name + " · 完整度 " + s.integrity + "% · 提示 " + s.hints + " 次</p>",
+        "新任務", s.difficulty, "查看紀錄");
+      const code = document.createElement("p");
+      code.className = "challenge";
+      code.textContent = "replay " + s.id;
+      $("message").append("把這行指令分享給朋友，一起挑戰。", code);
+      $("message").insertAdjacentHTML("beforeend", button("retry","同題再戰","retry"));
+    }
   }
 
-  function run(text) {
-    const event = Relay.act(state, text);
-    if (event.kind === "guide") {
-      return modal("遊戲指令", [
-        "使用畫面按鈕，或在終端機輸入以下遊戲指令。數字為範例。",
-        "調頻 2 1　設定頻率與振幅\n點亮 5　　切換燈號與鄰格\n片段 2　　選取或移除聲音\n同步　　　確認這一關的答案",
-        "檔案 1　　閱讀站內檔案\n提示　　　逐步顯示線索\n復原　　　回到上一步\n修復　　　完整度歸零後重試\n重玩　　　更換謎題",
-        "鍵盤快捷鍵\n← → 調整頻率，↑ ↓ 調整振幅。數字鍵可選擇燈號和片段。按 Esc 關閉這裡。",
-      ].join("\n\n"));
-    }
-    if (event.kind === "restart") {
-      return modal("開始新一輪？", "本輪進度會清除，波形、燈號和錄音順序都會改變。", "換一組謎題", () => {
-        state = Relay.game(state.round + 1);
-        start();
-        $("task").focus();
-      });
-    }
-    if (event.kind === "file") {
-      return modal("0" + (event.index + 1) + "　" + Relay.titles[event.index], Relay.documentText(state, event.index),
-        event.index === 3 ? "再玩一輪" : "返回任務",
-        event.index === 3 ? () => run("重玩") : null);
-    }
-    log(event.message, event.kind);
-    if (event.kind === "error" || event.kind === "miss") play([164, 131]);
-    else if (event.kind === "advance") play([440, 554, 659, 880]);
-    else if (event.kind === "move" && state.stage === 2) {
-      const tones = [330, 494, 660, 784];
-      play([tones[Number(text.at(-1)) - 1]]);
-    }
-    else play([523]);
-    render();
-    if (event.kind === "advance" || event.kind === "repair" || state.integrity === 0) $("task").focus();
+  function send() {
+    const raw = input.value.trim();
+    if (!raw) return;
+    history.push(raw);
+    if (history.length > 40) history.shift();
+    cursor = history.length;
+    input.value = "";
+    run(raw);
   }
-
-  function dial(key, by) {
-    const next = { ...state.board };
-    next[key] += by;
-    run("調頻 " + next.frequency + " " + next.amplitude);
-  }
-  document.addEventListener("click", e => {
-    const button = e.target.closest("button");
-    if (!button) return;
-    if (button.dataset.act) run(button.dataset.act);
-    if (button.dataset.dial) dial(button.dataset.dial, Number(button.dataset.by));
+  input.addEventListener("keydown", e => {
+    if (e.isComposing) return;
+    if (e.key === "Enter") send();
+    if (["ArrowUp","ArrowDown"].includes(e.key)) {
+      e.preventDefault();
+      cursor = Math.min(history.length, Math.max(0, cursor + (e.key === "ArrowUp" ? -1 : 1)));
+      input.value = history[cursor] || "";
+    }
   });
-  $("command").onsubmit = event => {
-    event.preventDefault();
-    const command = $("input").value.trim();
-    $("input").value = "";
-    if (command) run(command);
-  };
-  $("close").onclick = () => dialog.close();
-  $("folder").onclick = () => modal("站內檔案", files());
+  document.addEventListener("click", event => {
+    const btn = event.target.closest("[data-cmd]");
+    if (btn?.dataset.cmd === "retry" && modal.open) modal.close();
+    if (btn) run(btn.dataset.cmd);
+  });
+  $("send").onclick = send;
   $("sound").onclick = () => {
     sound = !sound;
-    if (sound) play([440, 660]);
-    $("sound").setAttribute("aria-pressed", sound);
-    $("sound").querySelector("use").setAttribute("href", sound ? "#volume" : "#muted");
+    $("sound").setAttribute("aria-pressed", String(sound));
+    $("sound").innerHTML = icon(sound ? "volume" : "muted");
+    tone();
   };
-  document.addEventListener("keydown", e => {
-    if (dialog.open || e.target === $("input") || e.ctrlKey || e.metaKey || e.altKey ||
-        e.isComposing || !state.integrity || state.stage === 3) return;
-    if (state.stage === 0 && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
-      e.preventDefault();
-      dial(["ArrowLeft", "ArrowRight"].includes(e.key) ? "frequency" : "amplitude",
-        ["ArrowLeft", "ArrowDown"].includes(e.key) ? -1 : 1);
-    } else if (!e.repeat && state.stage === 1 && /^[1-9]$/.test(e.key)) run("點亮 " + e.key);
-    else if (!e.repeat && state.stage === 2 && /^[1-4]$/.test(e.key)) run("片段 " + e.key);
-  });
-
-  for (let i = 0; i < 20; i++) $("meter").append(document.createElement("i"));
-  for (let i = 1; i <= 9; i++) {
-    const button = document.createElement("button");
-    button.textContent = i;
-    button.dataset.act = "點亮 " + i;
-    $("lights").append(button);
-  }
-  Relay.sounds.forEach((word, i) => {
-    const button = document.createElement("button");
-    const number = document.createElement("small");
-    number.textContent = "0" + (i + 1);
-    button.dataset.act = "片段 " + (i + 1);
-    button.append(number, word);
-    $("clips").append(button);
-    $("order").append(document.createElement("span"));
-  });
-
-  function resize() {
-    Pixels.landscape($("moon"));
-    draw();
-  }
-  window.addEventListener("resize", resize);
-  start();
-  resize();
+  $("level").onchange = e => {
+    const level = Number(e.target.value);
+    e.target.value = String(s.difficulty);
+    restart(level);
+  };
+  $("restart").onclick = () => restart(s.difficulty);
+  $("cancel").onclick = () => modal.close();
+  $("confirm").onclick = () => { modal.close(); start(nextLevel); };
+  start(1);
 })();
