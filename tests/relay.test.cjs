@@ -158,6 +158,100 @@ test("reverse memory requires playback and a miss resets progress", () => {
   assert.equal(s.plays,2);
 });
 
+function memoryConsole() {
+  // Run the actual console handlers with a tiny board and a manual clock.
+  const s = game(626, 1);
+  reachMemory(s);
+  class Element extends EventTarget {
+    classList = {add:()=>{this.lit=true;},remove:()=>{this.lit=false;},toggle:()=>{}};
+    children = [];
+    append() {}
+    replaceChildren() {}
+    contains() { return false; }
+    setAttribute() {}
+    showModal() { this.open = true; }
+    close() { this.open = false; this.dispatchEvent(new Event("close")); }
+  }
+  const pads = Array.from({length:6}, () => new Element());
+  const nodes = {};
+  const $ = id => nodes[id] ??= new Element();
+  $("board").querySelectorAll = () => pads;
+  const document = Object.assign(new EventTarget(), {
+    getElementById:$, createElement:()=>new Element(), createTextNode:text=>text,
+  });
+  const matchMedia = () => ({matches:false});
+  let now = 0;
+  const timers = new Set();
+  async function elapse(ms) {
+    const end = now + ms;
+    while (timers.size) {
+      const timer = [...timers].sort((a,b)=>a.time-b.time)[0];
+      if (timer.time > end) break;
+      now = timer.time;
+      timers.delete(timer);
+      timer.fn();
+      await new Promise(resolve=>setImmediate(resolve));
+    }
+    now = end;
+  }
+  const sessions = [s, game(123, 1)];
+  require("node:vm").runInNewContext(fs.readFileSync(path.join(__dirname,"../console.js"),"utf8"), {
+    Breach:{...require("../relay.js"),game:()=>sessions.shift()}, Pixels:{wave(){}},
+    document, matchMedia, window:{matchMedia},
+    performance:{now:()=>now}, clearTimeout:timer=>timers.delete(timer),
+    setTimeout(fn,ms) { const timer={fn,time:now+ms}; timers.add(timer); return timer; },
+  });
+  const send = text => { $("cmd").value = text; $("send").onclick(); };
+  const hide = value => {
+    document.hidden = value;
+    document.dispatchEvent(new Event("visibilitychange"));
+  };
+  send("play");
+  return {s, $, elapse, send, hide, timers, pads};
+}
+
+test("the last beat uses visible time even when Help and a hidden tab overlap", async () => {
+  const {s, $, elapse, send, hide, pads} = memoryConsole();
+  const before = score(s);
+  await elapse(300 + 4 * 740 + 100);
+  assert.match($("beat").textContent,/第 5 拍/);
+  send("help");
+  await elapse(2000);
+  assert.ok(s.watching, "Help must not consume the final beat");
+  hide(true);
+  $("cancel").onclick();
+  await elapse(2000);
+  assert.ok(s.watching);
+  assert.ok(pads[s.memory.at(-1)-1].lit);
+  hide(false);
+  await elapse(639);
+  assert.ok(s.watching);
+  await elapse(1);
+  assert.equal(s.watching,false);
+  assert.equal(score(s),before);
+  assert.equal(s.plays,1);
+  assert.ok(pads.every(pad=>!pad.disabled));
+  for (const n of s.memory) send("tap " + n);
+  assert.equal(s.stage,5);
+});
+
+test("hiding a tab pauses a flash and restarting discards the old playback", async () => {
+  const {s, $, elapse, hide, timers, pads} = memoryConsole();
+  await elapse(400);
+  hide(true);
+  await elapse(5000);
+  assert.ok(pads[s.memory[0]-1].lit);
+  assert.equal(timers.size,0);
+  hide(false);
+  await elapse(640);
+  assert.ok(pads[s.memory[1]-1].lit);
+  $("restart").onclick();
+  $("confirm").onclick();
+  assert.equal(timers.size,0);
+  assert.equal($("id").textContent,"B0123");
+  assert.equal($("hint").disabled,false);
+});
+
 test("play stays offline and does not store input or execute terminal strings", () => {
   const read = file => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
   const html = read("index.html");

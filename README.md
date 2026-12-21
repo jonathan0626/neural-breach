@@ -43,7 +43,7 @@ Tap **開始掃描** or type `scan`. The interface pairs Traditional Chinese ins
 
 **Challenge a friend.** Before the first scan, enter `replay B0626` for a shared standard board or `replay C0626` for expert. Every result includes a replay code. Try **同題再戰** to improve your score or **新任務** to draw a new board.
 
-The first hint gives a clue. Ask again for a specific move. Hints, extra moves, resets and repeated playback cost points. Wrong answers reduce integrity. At zero, the session ends.
+The first hint gives a clue. Ask again for a specific move. Hints, extra moves, resets and repeated playback cost points. Switching tabs or opening Help pauses the recording mid-beat. It resumes when the board is visible again, with no replay penalty. Wrong answers reduce integrity. At zero, the session ends.
 
 ## Play offline
 

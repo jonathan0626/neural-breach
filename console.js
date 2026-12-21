@@ -9,7 +9,7 @@
   const board = $("board");
   const two = n => String(n).padStart(2,"0");
   const icon = name => '<svg aria-hidden="true"><use href="#' + name + '"/></svg>';
-  let s, history, cursor, nextLevel, frozen, sound = false, context;
+  let s, history, cursor, nextLevel, frozen, sound = false, context, playback;
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
   function tone(note = 600, duration = .09) {
@@ -40,6 +40,8 @@
   }
 
   function start(level, challenge) {
+    playback?.pause();
+    playback = undefined;
     s = challenge || game(Math.floor(Math.random() * 10000), level);
     history = [];
     cursor = 0;
@@ -69,6 +71,7 @@
     $("confirm").textContent = action;
     $("cancel").textContent = cancel;
     modal.showModal();
+    syncPlayback();
   }
 
   function guide() {
@@ -190,8 +193,14 @@
     if (!s.stage) Pixels.wave($("wave"));
   }
 
-  async function play(current) {
-    const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+  function syncPlayback() {
+    if (document.hidden || modal.open) playback?.pause();
+    else playback?.resume();
+  }
+  document.addEventListener("visibilitychange", syncPlayback);
+  modal.addEventListener("close", syncPlayback);
+
+  function play(current) {
     const interval = [900,740,580][current.difficulty] + (motion.matches ? 250 : 0);
     const pads = [...board.querySelectorAll(".pads button")];
     const beat = $("beat");
@@ -199,27 +208,47 @@
       for (const btn of board.querySelectorAll("button")) btn.disabled = value;
       $("hint").disabled = value;
     };
-    lock(true);
-    await delay(300);
-    for (const [i,n] of current.memory.entries()) {
-      if (s !== current) return;
-      while (document.hidden || modal.open) {
-        await delay(120);
-        if (s !== current) return;
-      }
-      const pad = pads[n-1];
-      pad.classList.add("flash");
-      beat.textContent = "第 " + (i + 1) + " 拍 · " + n;
-      tone(300 + n * 90,.22);
-      await delay(interval * .74);
-      pad.classList.remove("flash");
-      await delay(interval * .26);
+    // Only time spent looking at the board counts, including the final flash.
+    let timer, due, remaining = 300, index = 0, lit;
+    function pause() {
+      if (timer === undefined) return;
+      clearTimeout(timer);
+      timer = undefined;
+      remaining = Math.max(0, due - performance.now());
     }
-    if (current !== s) return;
-    current.watching = false;
-    lock(false);
-    beat.textContent = (s.reverse ? "倒序" : "依序") + " 0 / " + s.memory.length;
-    $("feedback").textContent = "播放結束，換你了。";
+    function resume() {
+      if (timer !== undefined) return;
+      due = performance.now() + remaining;
+      timer = setTimeout(step, remaining);
+    }
+    function step() {
+      timer = undefined;
+      if (s !== current) return;
+      if (lit) {
+        lit.classList.remove("flash");
+        lit = undefined;
+        remaining = interval * .26;
+      } else if (index < current.memory.length) {
+        const n = current.memory[index++];
+        lit = pads[n-1];
+        lit.classList.add("flash");
+        beat.textContent = "第 " + index + " 拍 · " + n;
+        tone(300 + n * 90,.22);
+        remaining = interval * .74;
+      } else {
+        playback = undefined;
+        current.watching = false;
+        lock(false);
+        beat.textContent = (s.reverse ? "倒序" : "依序") + " 0 / " + s.memory.length;
+        $("feedback").className = "success";
+        $("feedback").textContent = "播放結束，換你了。";
+        return;
+      }
+      syncPlayback();
+    }
+    lock(true);
+    playback = {pause, resume};
+    syncPlayback();
   }
 
   function run(raw) {
