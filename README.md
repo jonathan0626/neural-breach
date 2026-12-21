@@ -3,7 +3,13 @@
   <img src="./docs/images/cover.webp" width="100%" alt="Neural Breach · Orbital Relay 07">
 </picture>
 
-A self-contained puzzle game adapted from the fictional hacker terminal on my personal site. Restore a recording from Earth at Orbital Relay 07, one signal at a time.
+<p align="center">
+  <a href="https://jonathan0626.github.io/neural-breach/"><img src="./docs/images/demo.svg" width="232" alt="Play Neural Breach in your browser"></a>
+  <br>
+  <sub>Three puzzles in Traditional Chinese. Play with touch or a keyboard. Sound is optional.</sub>
+</p>
+
+Restore a recording from Earth at Orbital Relay 07. Tune the receiver, power up the console and piece together the missing transmission.
 
 <p align="center">
   <a href="#play-offline">Play offline</a> &nbsp;·&nbsp;
@@ -37,14 +43,15 @@ Open **指令** to see the game's vocabulary. For example, `檔案 1` reads the 
 - [pixels.js](pixels.js) draws the lunar landscape, antennas and waveform on a pixel grid.
 - [console.js](console.js) connects the game to the controls, keyboard and Web Audio tones.
 
-The game has no network requests, server, filesystem commands or persistent storage. Reloading starts a fresh session. Choose **重玩** to switch puzzles within a session.
+After the five static files load, the game runs entirely offline. It has no persistent storage. Reloading starts a fresh session. Choose **重玩** to switch puzzles within a session.
 
 ## Tests
 
 Use Node.js 22 or 24. No packages are needed.
 
 ```sh
-node --test tests/relay.test.cjs
+node tools/build-demo.cjs
+node --test tests/relay.test.cjs tests/build.test.cjs
 ```
 
-The suite plays every puzzle combination, checks that each recording index admits one order and covers integrity, repair, undo and offline operation.
+The build copies only the five game files to `dist/`. The suite checks the published file set, plays every puzzle combination, checks that each recording index admits one order and covers integrity, repair, undo and offline operation.
