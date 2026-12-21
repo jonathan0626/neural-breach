@@ -1,17 +1,18 @@
 <picture>
   <source media="(max-width: 640px)" srcset="./docs/images/cover-mobile.webp">
-  <img src="./docs/images/cover.webp" width="100%" alt="Neural Breach · Orbital Relay 07">
+  <img src="./docs/images/cover.webp" width="100%" alt="Neural Breach · GHOST_06 terminal puzzle">
 </picture>
 
 <p align="center">
   <a href="https://jonathan0626.github.io/neural-breach/"><img src="./docs/images/demo.svg" width="232" alt="Play Neural Breach in your browser"></a>
   <br>
-  <sub>Three puzzles in Traditional Chinese. Play with touch or a keyboard. Sound is optional.</sub>
+  <sub>Play with touch or the keyboard. Sound is optional.</sub>
 </p>
 
-Restore a recording from Earth at Orbital Relay 07. Tune the receiver, power up the console and piece together the missing transmission.
+Six locks stand between **GHOST_06** and its memories. Trace a signal, switch off a grid of lights and play back the missing sequence in a fictional hacker terminal.
 
 <p align="center">
+  <a href="#play-a-round">How to play</a> &nbsp;·&nbsp;
   <a href="#play-offline">Play offline</a> &nbsp;·&nbsp;
   <a href="./docs/desktop.webp">Desktop</a> &nbsp;·&nbsp;
   <a href="./docs/mobile.webp">Mobile</a> &nbsp;·&nbsp;
@@ -19,33 +20,36 @@ Restore a recording from Earth at Orbital Relay 07. Tune the receiver, power up 
 </p>
 
 <picture>
-  <source media="(max-width: 640px)" srcset="./docs/mobile.webp">
-  <img src="./docs/desktop.webp" width="100%" alt="An orbital station above a moonlit landscape, a waveform puzzle and the offline game terminal">
+  <source media="(max-width: 520px)" srcset="./docs/mobile.webp">
+  <img src="./docs/desktop.webp" width="100%" alt="Neural Breach terminal with a cyan GHOST_06 display, integrity meter and interactive mission controls">
 </picture>
+
+## Play a round
+
+Tap **開始掃描** or type `scan`. The interface pairs Traditional Chinese instructions with English game commands. Type `help` to see the controls and use ↑ and ↓ to recall previous commands.
+
+| Stage | What to do |
+| --- | --- |
+| Signal | Rotate the symbols mentally and choose the matching channel. |
+| Matrix | Switch off every light. Each press also toggles the four adjacent squares. Use `undo` or `reset` to try another route. |
+| Archive | Find the recording with your channel tag and repeat its flashing pattern. |
+| Core | Match the final symbols to digits before integrity runs out. |
+
+| Difficulty | Grid | Memory | Wrong answer |
+| --- | --- | --- | --- |
+| 入門 · Easy | 3 × 3 | 4 beats | −15% |
+| 標準 · Standard | 4 × 4 | 5 beats | −20% |
+| 極限 · Expert | 5 × 5 | 7 beats, reversed | −34% |
+
+**Challenge a friend.** Before the first scan, enter `replay B0626` for a shared standard board or `replay C0626` for expert. Every result includes a replay code. Try **同題再戰** to improve your score or **新任務** to draw a new board.
+
+The first hint gives a clue. Ask again for a specific move. Hints, extra moves, resets and repeated playback cost points. Wrong answers reduce integrity. At zero, the session ends.
 
 ## Play offline
 
-Download and extract the project, then open [index.html](index.html) in a modern browser. Keep the four adjacent script and style files together. The interface is in Traditional Chinese. All artwork and sound are generated locally.
+Download the ZIP, extract it and open [index.html](index.html) in a modern browser. Keep the scripts, stylesheet and ghost artwork together. Everything runs locally. The terminal accepts only game actions and never reads your files or sends commands to another system.
 
-| Puzzle | Goal | Controls |
-| --- | --- | --- |
-| 調頻 · Receiver | Match the two waveforms | Use the dials or arrow keys |
-| 點燈 · Switches | Light all nine cells | Tap a cell or press 1–9 |
-| 重組 · Recorder | Find the order of four sound fragments | Read the unlocked index, then tap or press 1–4 |
-
-Select **同步訊號** to submit an answer. A wrong answer costs 25% integrity. **復原** undoes a move and **提示** reveals a clue. If the relay goes offline, **修復並重試** restores the current puzzle and keeps completed stages.
-
-Open **指令** to see the game's vocabulary. For example, `檔案 1` reads the station log and `調頻 2 1` sets the two receiver dials. Buttons cover every action. Sound is optional, and the puzzles can all be solved without listening.
-
-## Under the hood
-
-- [relay.js](relay.js) defines 40 puzzle combinations, clue text and the fixed command vocabulary.
-- [pixels.js](pixels.js) draws the lunar landscape, antennas and waveform on a pixel grid.
-- [console.js](console.js) connects the game to the controls, keyboard and Web Audio tones.
-
-After the five static files load, the game runs entirely offline. It has no persistent storage. Reloading starts a fresh session. Choose **重玩** to switch puzzles within a session.
-
-## Tests
+## Build and test
 
 Use Node.js 22 or 24. No packages are needed.
 
@@ -54,4 +58,6 @@ node tools/build-demo.cjs
 node --test tests/relay.test.cjs tests/build.test.cjs
 ```
 
-The build copies only the five game files to `dist/`. The suite checks the published file set, plays every puzzle combination, checks that each recording index admits one order and covers integrity, repair, undo and offline operation.
+[relay.js](relay.js) generates reproducible boards and tracks the rules and score. [console.js](console.js) connects the terminal and touch controls. [pixels.js](pixels.js) draws the waveform and scanner display.
+
+The tests play 900 generated boards across the three difficulties and cover puzzle recovery, replay codes, failure states and the six-file Pages build in `dist/`.

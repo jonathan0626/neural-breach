@@ -5,7 +5,7 @@ const path = require("node:path");
 
 const root = path.resolve(__dirname, "..");
 const output = path.join(root, "dist");
-const assets = ["index.html", "style.css", "relay.js", "pixels.js", "console.js"];
+const assets = ["index.html", "style.css", "relay.js", "pixels.js", "console.js", "ghost.webp"];
 
 // A rebuild may replace our files. Never publish or delete unexpected entries.
 fs.mkdirSync(output, { recursive: true });

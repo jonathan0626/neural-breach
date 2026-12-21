@@ -1,4 +1,4 @@
-name: Relay puzzles
+name: Terminal puzzles
 
 on: [push, pull_request]
 
@@ -26,7 +26,7 @@ jobs:
           node --check relay.js
       - name: Build the static Pages demo
         run: node tools/build-demo.cjs
-      - name: Test puzzles, offline constraints and the Pages output
+      - name: Test the terminal, every difficulty, offline constraints and Pages output
         run: node --test tests/relay.test.cjs tests/build.test.cjs
       - name: Package the tested demo
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.node == 24
