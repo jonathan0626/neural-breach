@@ -4,7 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const {game, replay, act, score} = require("../relay.js");
+const {game, replay, act, score, matrixRoute} = require("../relay.js");
 
 test("a challenge ID reproduces the level and board without restoring the score", () => {
   for (let difficulty = 0; difficulty < 3; difficulty++) {
@@ -80,6 +80,52 @@ test("boundary tiles affect only orthogonal neighbors and can be undone or reset
   assert.deepEqual(s.moves,[]);
 });
 
+test("a one-move finish gets a one-move hint, including after undo and reset", () => {
+  for (const [id, a, b, last] of [["B0000", 2, 6, 16], ["C1822", 1, 8, 23]]) {
+    const s = replay(id);
+    reachMatrix(s);
+    assert.equal(act(s,"hint").tile, undefined);
+    act(s,"crack 1");
+    act(s,"reset");
+    assert.match(act(s,"hint").text, /還需 3 步/);
+    act(s,"crack " + a);
+    act(s,"crack " + b);
+    act(s,"crack 3");
+    act(s,"undo");
+    const before = score(s);
+    const hint = act(s,"hint");
+    assert.equal(score(s), before - 65);
+    assert.equal(hint.tile, last);
+    assert.match(hint.text, /還需 1 步/);
+    assert.equal(act(s,"crack " + hint.tile).kind, "advance");
+  }
+});
+
+test("matrix routes match shortest distances measured outward from all lights off", () => {
+  for (const size of [3, 4, 5]) {
+    // Use a separate representation and breadth-first search for a reference.
+    // Exhaust 3x3 and 4x4, and check all positions within three presses on 5x5.
+    const cells = Array.from({length:size ** 2}, (_, i) => i);
+    const masks = cells.map(i => cells.reduce((bits,j) => {
+      const dx = Math.abs(i % size - j % size);
+      const dy = Math.abs(Math.floor(i / size) - Math.floor(j / size));
+      return dx + dy <= 1 ? bits | (1 << j) : bits;
+    }, 0));
+    const distances = new Map([[0,0]]);
+    for (const [board, distance] of distances) {
+      const lights = cells.map(i => Boolean(board & (1 << i)));
+      const route = matrixRoute(Object.freeze(lights), size);
+      assert.equal(route.length, distance);
+      assert.equal(route.reduce((bits,i) => bits ^ masks[i], board), 0);
+      if (size === 5 && distance === 3) continue;
+      for (const mask of masks) {
+        if (!distances.has(board ^ mask)) distances.set(board ^ mask, distance + 1);
+      }
+    }
+    assert.equal(distances.size, {3:512, 4:4096, 5:2626}[size]);
+  }
+});
+
 test("following hints recovers a modified board including duplicate moves", () => {
   for (let seed=0; seed<100; seed++) {
     const s = game(seed,seed%3);
@@ -90,8 +136,8 @@ test("following hints recovers a modified board including duplicate moves", () =
     }
     let steps = 0;
     while (s.stage === 2 && steps++ < s.cells.length) {
-      const hint = act(s, "hint").text;
-      act(s, "crack " + hint.match(/\d+/)[0]);
+      const {tile} = act(s, "hint");
+      act(s, "crack " + tile);
     }
     assert.equal(s.stage,3);
   }
