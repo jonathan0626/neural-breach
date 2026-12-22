@@ -122,6 +122,10 @@ footer b { color:#248896 }
 .m3 { --n:3 } .m4 { --n:4 } .m5 { --n:5 }
 .matrix button { min-height:0; aspect-ratio:1; font:16px var(--mono); padding:0; color:#a4bfd0 }
 .matrix button[aria-pressed=true],.pads button.flash { background:var(--a); color:#011a21; font-weight:bold; box-shadow:0 0 12px #33efff55 }
+.matrix button.suggested { position:relative; border-color:#ffc475; box-shadow:0 0 0 2px #ffc475, inset 0 0 0 2px #07151d }
+.matrix button.suggested::before { content:""; position:absolute; top:3px; right:3px; border:5px solid transparent; border-top-color:#ffc475; border-right-color:#ffc475; filter:drop-shadow(-1px 1px 0 #07151d) }
+.matrix button.suggested:focus-visible { outline-offset:3px }
+.suggestion { text-align:center; color:#ffc475; scroll-margin:16px }
 #feedback:not(:empty) { margin-top:12px; font:14px/1.5 var(--mono) }
 dialog { width:min(94%,440px); padding:28px; color:var(--ink); max-height:90svh; border-color:#32707a }
 .challenge { font:700 17px var(--mono); color:var(--a); user-select:all; cursor:text; margin:9px 0 }
@@ -236,4 +240,7 @@ dd { margin:0 0 0 15px }
   dialog { padding:18px }
   dt { font-size:13px }
   dd { margin:0 }
+}
+@media (max-width:800px) {
+  .terminal:has(.matrix) #output { height:calc(6.2em + 8px); padding-block:4px }
 }

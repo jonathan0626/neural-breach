@@ -20,6 +20,25 @@ const Breach = (() => {
     }
   }
 
+  // A tile never needs pressing twice. Once the top row has been chosen,
+  // each remaining light can only be cleared by the tile directly below it.
+  // Even the expert board has just 32 first rows to try.
+  function matrixRoute(cells, size) {
+    let best = null;
+    for (let mask = 0; mask < 2 ** size; mask++) {
+      const board = [...cells];
+      const moves = [];
+      for (let i = 0; i < board.length; i++) {
+        const press = i < size ? Boolean(mask & (1 << i)) : board[i - size];
+        if (!press) continue;
+        toggle(board, size, i);
+        moves.push(i);
+      }
+      if (!board.some(Boolean) && (!best || moves.length < best.length)) best = moves;
+    }
+    return best;
+  }
+
   // A short code reproduces the puzzle and level, never the player's progress.
   function replay(code) {
     if (typeof code !== "string" || !/^[ABC][0-9]{4}$/i.test(code)) return null;
@@ -80,37 +99,34 @@ const Breach = (() => {
   const answer = s => s.order.map(i => s.map[i]).join("");
   const report = (kind, text) => ({kind, text});
   const error = text => report("error", text);
+  const clue = text => report("hint", text);
 
   function hint(s) {
-    if (s.stage === 0) return "點選「開始掃描」或輸入 scan。";
-    if (s.stage === 3) return "點選「列出檔案」或輸入 ls。";
+    if (s.stage === 0) return clue("點選「開始掃描」或輸入 scan。");
+    if (s.stage === 3) return clue("點選「列出檔案」或輸入 ls。");
     const key = s.stage + ":" + s.fileOpen;
     if (s.guidance !== key) {
       s.guidance = key;
       const advice = [
         "",
         "輪移後，第一個符號應是原本從左數第 " + (s.shift + 1) + " 個。",
-        "先試著按亮格正下方的按鍵，由上往下逐排處理。按同一格兩次會抵消。",
+        "逐排按亮格正下方。底排仍亮時，換一種第一排的按法。",
         "",
         s.fileOpen ? (s.reverse ? "從最後一拍往回按，先記住尾端三拍。" : "把數字分成兩組記憶，可重新播放。")
           : "檔案前方的標記，必須和剛才鎖定的頻道相同。",
         "先找出最左側符號在下排的位置，再取按鍵上的數字。",
       ];
-      return advice[s.stage] + " 再按提示可查看解法。";
+      return clue(advice[s.stage] + " 再按提示可查看解法。");
     }
-    if (s.stage === 1) return "將最左邊的符號逐個移到最右邊，選 " + s.target + "。";
+    if (s.stage === 1) return clue("將最左邊的符號逐個移到最右邊，選 " + s.target + "。");
     if (s.stage === 2) {
-      // A press is its own inverse, and the order of presses does not matter.
-      const parity = new Set(s.turns);
-      for (const i of s.moves) {
-        if (parity.has(i)) parity.delete(i);
-        else parity.add(i);
-      }
-      return "下一格按 " + (parity.values().next().value + 1) + "。每格會連動上、下、左、右。";
+      const route = matrixRoute(s.cells, s.level.size);
+      const tile = route[0] + 1;
+      return {...clue("建議按第 " + tile + " 格 · 最短還需 " + route.length + " 步"), tile};
     }
-    if (s.stage === 4 && !s.fileOpen) return "選擇 " + s.files.find(f => f.tag === s.target).name + "。";
-    if (s.stage === 4) return s.plays ? "下一個按鍵是 " + nextPad(s) + "。" : "先播放一次，記住數字順序。";
-    return "依序查找上方符號對應的數字，答案為 " + answer(s) + "。";
+    if (s.stage === 4 && !s.fileOpen) return clue("選擇 " + s.files.find(f => f.tag === s.target).name + "。");
+    if (s.stage === 4) return clue(s.plays ? "下一個按鍵是 " + nextPad(s) + "。" : "先播放一次，記住數字順序。");
+    return clue("依序查找上方符號對應的數字，答案為 " + answer(s) + "。");
   }
 
   function act(s, input) {
@@ -129,7 +145,7 @@ const Breach = (() => {
     };
     if (cmd === "hint") {
       if (![0,3].includes(s.stage)) s.hints++;
-      return report("hint", hint(s));
+      return hint(s);
     }
     if (cmd === "jonathan") return report("info", "Hello, creator. // 0626");
     if (cmd === "clear") return report("clear", "");
@@ -196,7 +212,7 @@ const Breach = (() => {
     return Math.max(0, s.stage * 150 + s.integrity + s.difficulty * 250 - penalty);
   }
 
-  return {game, replay, act, levels, verbs, score};
+  return {game, replay, act, levels, verbs, score, matrixRoute};
 })();
 
 if (typeof module !== "undefined") module.exports = Breach;

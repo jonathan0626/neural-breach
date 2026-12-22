@@ -81,7 +81,7 @@
         <dt>scan</dt><dd>展開訊號</dd>
         <dt>replay B0626</dt><dd>掃描前輸入任務 ID，和朋友挑戰同一局</dd>
         <dt>analyze A1</dt><dd>選擇頻道</dd>
-        <dt>crack 3</dt><dd>切換第 3 格及相鄰格</dd>
+        <dt>crack 3</dt><dd>切換第 3 格及相鄰格。也可用方向鍵移動，空白鍵切換。</dd>
         <dt>undo / reset</dt><dd>復原一步或重置矩陣</dd>
         <dt>ls</dt><dd>列出遊戲檔案</dd>
         <dt>read echo.log</dt><dd>讀取指定紀錄</dd>
@@ -89,7 +89,7 @@
         <dt>override 數字</dt><dd>送出最終序列</dd>
         <dt>hint / clear</dt><dd>提示或清空終端</dd>
       </dl>
-      <p>答錯扣 ${s.level.damage}% 完整度，歸零即結束。提示、重播、重置和多餘步數會降低得分。所有指令只控制遊戲。</p>`);
+      <p>答錯扣 ${s.level.damage}% 完整度，歸零即結束。矩陣提示先給線索，再標出最短解法的下一格。每次解題提示扣 65 分，重播、重置和多餘步數也會降低得分。所有指令只控制遊戲。</p>`);
   }
 
   function restart(level) {
@@ -133,8 +133,8 @@
       ];
       case 2: return [
         "按一下會切換該格和上下左右。讓所有亮格熄滅。",
-        '<div class="matrix m' + level.size + '">' + s.cells.map((on, i) =>
-          `<button aria-label="第 ${i + 1} 格" aria-pressed="${on}" data-cmd="crack ${i+1}">${i+1}</button>`
+        '<div role="group" aria-label="燈格，方向鍵移動，空白鍵切換" class="matrix m' + level.size + '">' + s.cells.map((on, i) =>
+          `<button tabindex="${i ? -1 : 0}" aria-label="第 ${i + 1} 格" aria-pressed="${on}" data-cmd="crack ${i+1}">${i+1}</button>`
         ).join("") + "</div>" + row([button("undo","復原"),s.moves.length + " 步",button("reset","重置")]), "crack 格號",
       ];
       case 3: return [
@@ -191,6 +191,46 @@
       (focus || $("task")).focus({preventScroll:true});
     }
     if (!s.stage) Pixels.wave($("wave"));
+  }
+
+  // Keep a single tab stop so Undo is one Tab away, even on a 5 × 5 board.
+  function selectTile(tile) {
+    for (const cell of tile.parentElement.children) cell.tabIndex = cell === tile ? 0 : -1;
+  }
+  board.addEventListener("focusin", event => {
+    if (event.target.matches(".matrix button")) selectTile(event.target);
+  });
+  board.addEventListener("keydown", event => {
+    const tile = event.target;
+    if (!tile.matches(".matrix button") || event.altKey || event.ctrlKey || event.metaKey) return;
+    const cells = tile.parentElement.children;
+    const size = s.level.size;
+    const index = [...cells].indexOf(tile);
+    let next = index;
+    switch (event.key) {
+      case "ArrowLeft": if (index % size) next--; break;
+      case "ArrowRight": if (index % size !== size-1) next++; break;
+      case "ArrowUp": next -= size; break;
+      case "ArrowDown": next += size; break;
+      default: return;
+    }
+    event.preventDefault();
+    cells[next]?.focus();
+  });
+
+  function markHint(number) {
+    const old = board.querySelector(".suggested");
+    old?.classList.remove("suggested");
+    old?.removeAttribute("aria-describedby");
+    if (!number) return;
+    const tile = board.querySelector('[data-cmd="crack ' + number + '"]');
+    tile.classList.add("suggested");
+    tile.setAttribute("aria-describedby","feedback");
+    selectTile(tile);
+    if (document.activeElement !== input) {
+      $("feedback").scrollIntoView({block:"nearest"});
+      tile.scrollIntoView({block:"nearest"});
+    }
   }
 
   function syncPlayback() {
@@ -271,14 +311,15 @@
       }
       if (raw === "submit") raw = "override " + s.digits;
     }
-    const {kind, text} = act(s, raw);
+    const {kind, text, tile} = act(s, raw);
     if (kind === "help") return guide();
     if (kind === "clear") return $("output").replaceChildren();
     const bad = ["error","miss","lost"].includes(kind);
     log("~$", raw, "cmd");
     log(bad ? "[ ! ]" : "[ + ]", text, bad ? "bad" : "success");
-    $("feedback").className = bad ? "bad" : "success";
+    $("feedback").className = bad ? "bad" : tile ? "suggestion" : "success";
     $("feedback").textContent = ["error","hint","miss"].includes(kind) ? text : "";
+    if (s.stage === 2) markHint(tile);
     tone(bad ? 145 : kind === "advance" ? 895 : 490, bad ? .26 : .11);
     if (kind === "error" || kind === "hint" ||
         (kind === "info" && raw.trim().toLowerCase() !== "reset")) return;

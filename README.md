@@ -31,7 +31,7 @@ Tap **開始掃描** or type `scan`. The interface pairs Traditional Chinese ins
 | Stage | What to do |
 | --- | --- |
 | Signal | Rotate the symbols mentally and choose the matching channel. |
-| Matrix | Switch off every light. Each press also toggles the four adjacent squares. Use `undo` or `reset` to try another route. |
+| Matrix | Switch off every light. Each press also toggles the squares directly above, below and to either side. Use `undo` or `reset` to try another route. |
 | Archive | Find the recording with your channel tag and repeat its flashing pattern. |
 | Core | Match the final symbols to digits before integrity runs out. |
 
@@ -43,7 +43,9 @@ Tap **開始掃描** or type `scan`. The interface pairs Traditional Chinese ins
 
 **Challenge a friend.** Before the first scan, enter `replay B0626` for a shared standard board or `replay C0626` for expert. Every result includes a replay code. Try **同題再戰** to improve your score or **新任務** to draw a new board.
 
-The first hint gives a clue. Ask again for a specific move. Hints, extra moves, resets and repeated playback cost points. Switching tabs or opening Help pauses the recording mid-beat. It resumes when the board is visible again, with no replay penalty. Wrong answers reduce integrity. At zero, the session ends.
+**Stuck on the matrix?** The first hint gives a clue. Ask again to mark the next tile in amber and see the fewest moves left from your current position. Each new hint takes your moves, undos and resets into account. From the hint button, press Tab to focus the suggested tile. Use the arrow keys to move, Space or Enter to toggle, and Tab again to reach Undo.
+
+Each puzzle hint costs 65 points. Extra moves, resets and repeated playback also cost points. Switching tabs or opening Help pauses the recording mid-beat. It resumes when the board is visible again, with no replay penalty. Wrong answers reduce integrity. At zero, the session ends.
 
 ## Play offline
 
@@ -60,4 +62,4 @@ node --test tests/relay.test.cjs tests/build.test.cjs
 
 [relay.js](relay.js) generates reproducible boards and tracks the rules and score. [console.js](console.js) connects the terminal and touch controls. [pixels.js](pixels.js) draws the waveform and scanner display.
 
-The tests play 900 generated boards across the three difficulties and cover puzzle recovery, replay codes, failure states and the six-file Pages build in `dist/`.
+The tests play 900 generated boards across the three difficulties, check shortest routes against an independent search and cover puzzle recovery, replay codes, failure states and the six-file Pages build in `dist/`.
