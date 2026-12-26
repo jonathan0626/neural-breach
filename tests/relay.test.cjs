@@ -256,6 +256,41 @@ function memoryConsole() {
   return {s, $, elapse, send, hide, timers, pads};
 }
 
+test("history returns to the unsent command and respects native editing and IME keys", async () => {
+  const {s, $, elapse, send} = memoryConsole();
+  await elapse(6000);
+  const input = $("cmd");
+  const key = (key, extra = {}) => input.dispatchEvent(Object.assign(
+    new Event("keydown", {cancelable:true}), {key, ...extra}));
+  send("clear");
+  input.value = "  tap ";
+  for (const extra of [{shiftKey:true}, {ctrlKey:true}, {isComposing:true}, {keyCode:229}]) {
+    assert.equal(key("ArrowUp", extra), true);
+    assert.equal(input.value, "  tap ");
+  }
+  key("Enter", {isComposing:true});
+  assert.equal(input.value, "  tap ");
+  assert.equal(key("ArrowDown"), true);
+  assert.equal(key("ArrowUp"), false);
+  assert.equal(input.value, "clear");
+  key("ArrowUp");
+  assert.equal(input.value, "play");
+  key("ArrowDown");
+  key("ArrowDown");
+  assert.equal(input.value, "  tap ");
+  assert.equal(s.plays, 1);
+  key("ArrowUp");
+  key("Enter");
+  key("ArrowUp");
+  key("ArrowDown");
+  assert.equal(input.value, "");
+  $("restart").onclick();
+  $("confirm").onclick();
+  input.value = "new draft";
+  key("ArrowUp");
+  assert.equal(input.value, "new draft");
+});
+
 test("the last beat uses visible time even when Help and a hidden tab overlap", async () => {
   const {s, $, elapse, send, hide, pads} = memoryConsole();
   const before = score(s);

@@ -9,7 +9,7 @@
   const board = $("board");
   const two = n => String(n).padStart(2,"0");
   const icon = name => '<svg aria-hidden="true"><use href="#' + name + '"/></svg>';
-  let s, history, cursor, nextLevel, frozen, sound = false, context, playback;
+  let s, history, cursor, draft, nextLevel, frozen, sound = false, context, playback;
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
   function tone(note = 600, duration = .09) {
@@ -45,6 +45,7 @@
     s = challenge || game(Math.floor(Math.random() * 10000), level);
     history = [];
     cursor = 0;
+    draft = "";
     frozen = false;
     input.value = "";
     input.disabled = false;
@@ -76,7 +77,7 @@
 
   function guide() {
     show("REFERENCE", "終端指令", `
-      <p>找回 GHOST_06 的記憶。點選畫面或在終端輸入指令，方向鍵 ↑ ↓ 可翻閱紀錄。</p>
+      <p>找回 GHOST_06 的記憶。點選畫面或在終端輸入指令。按 ↑ 翻閱紀錄，按 ↓ 回到最後一筆之後可接著輸入未送出的指令。</p>
       <dl>
         <dt>scan</dt><dd>展開訊號</dd>
         <dt>replay B0626</dt><dd>掃描前輸入任務 ID，和朋友挑戰同一局</dd>
@@ -345,16 +346,21 @@
     history.push(raw);
     if (history.length > 40) history.shift();
     cursor = history.length;
+    draft = "";
     input.value = "";
     run(raw);
   }
   input.addEventListener("keydown", e => {
-    if (e.isComposing) return;
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === "Enter") send();
     if (["ArrowUp","ArrowDown"].includes(e.key)) {
+      if (e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
+      const next = Math.min(history.length, Math.max(0, cursor + (e.key === "ArrowUp" ? -1 : 1)));
+      if (next === cursor) return;
       e.preventDefault();
-      cursor = Math.min(history.length, Math.max(0, cursor + (e.key === "ArrowUp" ? -1 : 1)));
-      input.value = history[cursor] || "";
+      if (cursor === history.length) draft = input.value;
+      cursor = next;
+      input.value = history[cursor] ?? draft;
     }
   });
   document.addEventListener("click", event => {

@@ -26,7 +26,7 @@ Six locks stand between **GHOST_06** and its memories. Trace a signal, switch of
 
 ## Play a round
 
-Tap **開始掃描** or type `scan`. The interface pairs Traditional Chinese instructions with English game commands. Type `help` to see the controls and use ↑ and ↓ to recall previous commands.
+Tap **開始掃描** or type `scan`. The interface pairs Traditional Chinese instructions with English game commands. Type `help` for controls. Press ↑ to recall a command and ↓ past the newest entry to resume your unfinished line.
 
 | Stage | What to do |
 | --- | --- |
